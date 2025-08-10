@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Gatekeeper - Offline Gate PWA</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#0f1720;--card:#111827;--muted:#9ca3af;--accent:#10b981;--danger:#ef4444;--btnh:48px;}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;background:var(--bg);color:#fff}
+header{padding:12px;background:linear-gradient(90deg,#0b1220,#071018);display:flex;align-items:center;gap:12px}
+header h1{font-size:16px;margin:0}
+.container{padding:12px}
+.row{display:flex;gap:8px;align-items:center}
+.card{background:var(--card);padding:12px;border-radius:10px;margin-bottom:12px}
+#video{width:100%;max-width:420px;border-radius:8px;height:280px;background:#000;object-fit:cover}
+.bigbtn{height:var(--btnh);border-radius:8px;border:none;padding:0 12px;font-size:16px;cursor:pointer}
+.green{background:var(--accent);color:#021;flex:1}
+.red{background:var(--danger);color:#210;flex:1}
+.small{height:40px;padding:6px 10px}
+.info{font-size:14px;color:var(--muted);margin-top:6px}
+.list{max-height:220px;overflow:auto}
+.item{display:flex;justify-content:space-between;padding:8px;border-bottom:1px solid rgba(255,255,255,0.04)}
+.badge{background:rgba(255,255,255,0.04);padding:4px 8px;border-radius:6px;font-size:13px}
+.footer{font-size:13px;color:var(--muted);padding:8px;text-align:center}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:none;align-items:center;justify-content:center}
+.modal.open{display:flex}
+.modal .card{width:92%;max-width:720px}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+.hint{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <img src="data:," alt="" style="width:36px;height:36px;border-radius:6px;background:#062c23"/>
+  <h1>Gatekeeper</h1>
+</header>
+<div class="container">
+  <div class="card">
+    <div style="display:flex;gap:12px;flex-direction:column;align-items:center">
+      <video id="video" playsinline></video>
+      <div class="row" style="width:100%">
+        <button id="btnGreen" class="bigbtn green">Green (Return)</button>
+        <button id="btnRed" class="bigbtn red">Red (Left)</button>
+      </div>
+      <div class="row" style="width:100%;margin-top:8px">
+        <button id="btnNextFrame" class="small">Next Frame</button>
+        <button id="btnShare" class="small">Share Data (QR)</button>
+        <button id="btnImport" class="small">Import Data (Scan)</button>
+        <button id="btnExport" class="small">Export XLSX</button>
+        <button id="btnGenQR" class="small">Generate QR (Admin)</button>
+      </div>
+      <div class="info hint">Tip: Hold Green-Green-Red-Green + hold Green 10s for Admin. Hold Red 10s for Test Sync.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>Last scan</strong>
+      <span id="statusText" class="badge">No scan yet</span>
+    </div>
+    <div id="carInfo" class="info" style="margin-top:8px">Scan a QR to show details here.</div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>Outside Now</strong>
+      <span class="badge" id="outsideCount">0</span>
+    </div>
+    <div class="list" id="outsideList"></div>
+  </div>
+
+  <div class="card">
+    <strong>Sync / Training</strong>
+    <div class="controls" style="margin-top:8px">
+      <button id="openShare" class="small">Open Share (Sender)</button>
+      <button id="openImport" class="small">Open Import (Receiver)</button>
+      <button id="btnTestSync" class="small">Run Test Sync (Admin)</button>
+    </div>
+    <div class="info hint">Use Share/Import to sync devices using multi-frame QR. Sender shakes or taps Next to advance frames.</div>
+  </div>
+
+  <div class="footer">Gatekeeper PWA — offline-ready</div>
+</div>
+
+<div id="adminModal" class="modal"><div class="card">
+  <h3>Admin Panel</h3>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <button id="adminExport" class="small">Export XLSX</button>
+    <button id="adminClear" class="small">Clear All Data</button>
+    <button id="adminGenerate" class="small">Open QR Generator</button>
+    <button id="adminClose" class="small">Close</button>
+  </div>
+  <div class="info hint" style="margin-top:8px">Admin features are protected by cheat code.</div>
+</div></div>
+
+<div id="genModal" class="modal"><div class="card">
+  <h3>Generate Vehicle QR</h3>
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <input id="g_unit" placeholder="Unit (e.g. 23A)" />
+    <input id="g_car" placeholder="Car model (e.g. Honda Civic)" />
+    <input id="g_plate" placeholder="Plate (optional)" />
+    <input id="g_owner" placeholder="Owner name" />
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <button id="g_create" class="small">Create QR</button>
+      <button id="g_download" class="small">Download PNG</button>
+      <button id="g_close" class="small">Close</button>
+    </div>
+    <div id="g_qr" style="margin-top:8px"></div>
+  </div>
+</div></div>
+
+<div id="shareModal" class="modal"><div class="card">
+  <h3>Share Data — Sender</h3>
+  <div id="shareFrameArea" style="display:flex;flex-direction:column;align-items:center"></div>
+  <div style="display:flex;gap:8px;margin-top:8px">
+    <button id="sharePrev" class="small">Prev</button>
+    <button id="shareNext" class="small">Next</button>
+    <button id="shareClose" class="small">Close</button>
+  </div>
+  <div class="info hint">Shake to advance (cooldown 1.5s) or press Next.</div>
+</div></div>
+
+<div id="importModal" class="modal"><div class="card">
+  <h3>Import Data — Receiver</h3>
+  <div id="importArea" style="display:flex;flex-direction:column;align-items:center">
+    <video id="importVideo" playsinline style="width:300px;height:200px;background:#000"></video>
+    <div id="importMsgs" class="info hint" style="margin-top:8px"></div>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:8px">
+    <button id="impClose" class="small">Close</button>
+  </div>
+</div></div>
+
+<script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.4.4/lz-string.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<script>
+const video = document.getElementById('video');
+const importVideo = document.getElementById('importVideo');
+const carInfo = document.getElementById('carInfo');
+const statusText = document.getElementById('statusText');
+const btnGreen = document.getElementById('btnGreen');
+const btnRed = document.getElementById('btnRed');
+const btnNextFrame = document.getElementById('btnNextFrame');
+const btnShare = document.getElementById('btnShare');
+const btnImport = document.getElementById('btnImport');
+const btnExport = document.getElementById('btnExport');
+const btnGenQR = document.getElementById('btnGenQR');
+const outsideList = document.getElementById('outsideList');
+const outsideCount = document.getElementById('outsideCount');
+const adminModal = document.getElementById('adminModal');
+const genModal = document.getElementById('genModal');
+const g_qr = document.getElementById('g_qr');
+const g_create = document.getElementById('g_create');
+const g_download = document.getElementById('g_download');
+const g_close = document.getElementById('g_close');
+const g_unit = document.getElementById('g_unit');
+const g_car = document.getElementById('g_car');
+const g_plate = document.getElementById('g_plate');
+const g_owner = document.getElementById('g_owner');
+const shareModal = document.getElementById('shareModal');
+const shareFrameArea = document.getElementById('shareFrameArea');
+const sharePrev = document.getElementById('sharePrev');
+const shareNext = document.getElementById('shareNext');
+const shareClose = document.getElementById('shareClose');
+const importModal = document.getElementById('importModal');
+const importMsgs = document.getElementById('importMsgs');
+const impClose = document.getElementById('impClose');
+const LOGS_KEY = 'gk_logs_v1';
+const STATUS_KEY = 'gk_statuses_v1';
+let logs = JSON.parse(localStorage.getItem(LOGS_KEY) || '[]');
+let statuses = JSON.parse(localStorage.getItem(STATUS_KEY) || '{}');
+let lastScan = null;
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    video.srcObject = stream; video.play();
+    requestAnimationFrame(tick);
+  } catch (e) {
+    console.error('Camera start failed', e);
+    carInfo.innerText = 'Camera not available. Open via HTTPS on a supported browser.';
+  }
+}
+function tick() {
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth; c.height = video.videoHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(video,0,0,c.width,c.height);
+    const id = ctx.getImageData(0,0,c.width,c.height);
+    const code = jsQR(id.data, c.width, c.height);
+    if (code && code.data) {
+      if (code.data !== lastScan) {
+        lastScan = code.data;
+        onQRScanned(code.data);
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+function onQRScanned(data) {
+  carInfo.innerText = data;
+  statusText.innerText = 'Scanned';
+  const obj = parseQRText(data);
+  carInfo.innerText = `Unit: ${obj.unit || ''} | ${obj.car || ''} ${obj.plate? ' | '+obj.plate: ''} | ${obj.owner || ''}`;
+  const key = canonicalKey(obj);
+  const st = statuses[key] || 'Outside';
+  statusText.innerText = st;
+  video._currentVehicle = obj;
+}
+function parseQRText(t) {
+  const lines = t.split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean);
+  const o={};
+  for (const l of lines){
+    const parts = l.split(':').map(s=>s.trim());
+    if (parts.length>=2) o[parts[0].toLowerCase()] = parts.slice(1).join(':').trim();
+  }
+  if (!o.unit && !o.car) {
+    const parts = t.split('|').map(s=>s.trim());
+    if (parts.length) o.unit = parts[0];
+  }
+  return {unit:o.unit,car:o.car,plate:o.plate,owner:o.owner,raw:t};
+}
+function canonicalKey(obj){ return `${obj.unit||''}||${obj.car||''}||${obj.plate||''}`; }
+function updateStatus(obj, newStatus){
+  const key = canonicalKey(obj);
+  const now = new Date().toISOString();
+  statuses[key] = newStatus;
+  localStorage.setItem(STATUS_KEY, JSON.stringify(statuses));
+  logs.push({time:now,unit:obj.unit||'',car:obj.car||'',plate:obj.plate||'',owner:obj.owner||'',action:newStatus});
+  localStorage.setItem(LOGS_KEY, JSON.stringify(logs));
+  refreshOutside();
+  alert('✅ '+newStatus);
+}
+btnGreen.addEventListener('click', ()=>{ if (video._currentVehicle) updateStatus(video._currentVehicle,'Inside'); else alert('No QR scanned'); });
+btnRed.addEventListener('click', ()=>{ if (video._currentVehicle) updateStatus(video._currentVehicle,'Outside'); else alert('No QR scanned'); });
+let seq = [];
+function pushSeq(v){ seq.push({v,ts:Date.now()}); if(seq.length>10) seq.shift(); }
+btnGreen.addEventListener('click', ()=>{ pushSeq('G'); });
+btnRed.addEventListener('click', ()=>{ pushSeq('R'); });
+let greenHoldTimer=null, redHoldTimer=null;
+btnGreen.addEventListener('mousedown', ()=>{ greenHoldTimer = setTimeout(()=>{ checkAdminHold(); }, 10000); });
+btnGreen.addEventListener('mouseup', ()=>{ clearTimeout(greenHoldTimer); });
+btnGreen.addEventListener('touchstart', ()=>{ greenHoldTimer = setTimeout(()=>{ checkAdminHold(); }, 10000); });
+btnGreen.addEventListener('touchend', ()=>{ clearTimeout(greenHoldTimer); });
+btnRed.addEventListener('mousedown', ()=>{ redHoldTimer = setTimeout(()=>{ openTestSync(); }, 10000); });
+btnRed.addEventListener('mouseup', ()=>{ clearTimeout(redHoldTimer); });
+btnRed.addEventListener('touchstart', ()=>{ redHoldTimer = setTimeout(()=>{ openTestSync(); }, 10000); });
+btnRed.addEventListener('touchend', ()=>{ clearTimeout(redHoldTimer); });
+function checkAdminHold(){
+  const last = seq.slice(-4).map(x=>x.v).join('');
+  if(last === 'GGRG' || last === 'GGRG'){ openAdmin(); } else { alert('Admin cheat sequence not entered. Use G-G-R-G then hold Green 10s.'); }
+}
+function refreshOutside(){
+  const out = [];
+  for (const key in statuses){
+    if (statuses[key] === 'Outside'){
+      const entry = [...logs].reverse().find(e => (`${e.unit||''}||${e.car||''}||${e.plate||''}`) === key);
+      out.push({key,entry});
+    }
+  }
+  outsideList.innerHTML = '';
+  out.forEach(o=>{
+    const e = o.entry || {};
+    const div = document.createElement('div');
+    div.className='item';
+    div.innerHTML = `<div>${e.unit || ''} ${e.car || ''} <div class="info">${e.owner?e.owner:''}</div></div><div><div class="badge">${e.time?new Date(e.time).toLocaleString():''}</div></div>`;
+    outsideList.appendChild(div);
+  });
+  outsideCount.innerText = out.length;
+}
+btnExport.addEventListener('click', exportXLSX);
+document.getElementById('adminExport').addEventListener('click', exportXLSX);
+function exportXLSX(){
+  const wb = XLSX.utils.book_new();
+  const ws_data = [['Time','Unit','Car','Plate','Owner','Action']];
+  logs.forEach(r=> ws_data.push([r.time, r.unit, r.car, r.plate, r.owner, r.action]));
+  const ws = XLSX.utils.aoa_to_sheet(ws_data);
+  XLSX.utils.book_append_sheet(wb, ws, 'GateLog');
+  const wbout = XLSX.write(wb, {bookType:'xlsx', type:'array'});
+  const blob = new Blob([wbout], {type:'application/octet-stream'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'gate_log.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+}
+function openAdmin(){ adminModal.classList.add('open'); }
+document.getElementById('adminClose').addEventListener('click', ()=> adminModal.classList.remove('open'));
+document.getElementById('adminClear').addEventListener('click', ()=>{
+  if(confirm('Clear all local data? This cannot be undone on this device.')){
+    logs=[]; statuses={}; localStorage.removeItem(LOGS_KEY); localStorage.removeItem(STATUS_KEY); refreshOutside(); alert('Cleared');
+  }
+});
+document.getElementById('adminGenerate').addEventListener('click', ()=>{ adminModal.classList.remove('open'); openGen(); });
+function openGen(){ genModal.classList.add('open'); }
+g_close.addEventListener('click', ()=> genModal.classList.remove('open'));
+g_create.addEventListener('click', ()=>{
+  const payload = `UNIT: ${g_unit.value}\\nCAR: ${g_car.value}\\nPLATE: ${g_plate.value}\\nOWNER: ${g_owner.value}`;
+  g_qr.innerHTML='';
+  const qr = new QRious({element: document.createElement('canvas'), value: payload, size: 320});
+  g_qr.appendChild(qr.element);
+  g_qr._payload = payload;
+});
+g_download.addEventListener('click', ()=>{
+  if(!g_qr._payload){ alert('Create QR first'); return; }
+  const canvas = g_qr.querySelector('canvas');
+  const url = canvas.toDataURL('image/png');
+  const a = document.createElement('a'); a.href = url; a.download = `qr_${(g_unit.value||'unit').replace(/\\s+/g,'_')}.png`; document.body.appendChild(a); a.click(); a.remove();
+});
+function compressJson(obj){ const s = JSON.stringify(obj); return LZString.compressToEncodedURIComponent(s); }
+function decompressJson(s){ try { const t = LZString.decompressFromEncodedURIComponent(s); return JSON.parse(t); } catch(e){return null;} }
+function splitFrames(str, size=800){ const frames = []; for (let i=0;i<str.length;i+=size) frames.push(str.slice(i,i+size)); return frames; }
+let shareFrames = []; let shareIndex = 0; let lastShake = 0; const SHAKE_COOLDOWN = 1500;
+document.getElementById('openShare').addEventListener('click', ()=> openShareModal());
+shareNext.addEventListener('click', ()=> nextShareFrame());
+sharePrev.addEventListener('click', ()=> prevShareFrame());
+shareClose.addEventListener('click', ()=> { shareModal.classList.remove('open'); window.removeEventListener('devicemotion', handleShake); });
+function openShareModal(testData){
+  const payloadObj = testData ? testData : {meta:{device:location.hostname||'device'},logs:logs};
+  const compressed = compressJson(payloadObj);
+  shareFrames = splitFrames(compressed, 800);
+  shareIndex = 0;
+  shareModal.classList.add('open');
+  renderShareFrame();
+  window.addEventListener('devicemotion', handleShake);
+}
+function renderShareFrame(){
+  shareFrameArea.innerHTML='';
+  const canvas = document.createElement('canvas');
+  new QRious({element:canvas, value:shareFrames[shareIndex], size:360});
+  shareFrameArea.appendChild(canvas);
+  const p = document.createElement('div'); p.className='info hint'; p.innerText = `Frame ${shareIndex+1} of ${shareFrames.length}`;
+  shareFrameArea.appendChild(p);
+}
+function handleShake(e){
+  const acc = e.accelerationIncludingGravity;
+  if(!acc) return;
+  const mag = Math.sqrt((acc.x||0)**2 + (acc.y||0)**2 + (acc.z||0)**2);
+  if (mag>18){
+    const now = Date.now();
+    if(now - lastShake > SHAKE_COOLDOWN){ lastShake = now; nextShareFrame(); navigator.vibrate && navigator.vibrate(50); }
+  }
+}
+function nextShareFrame(){ if(shareIndex < shareFrames.length-1){ shareIndex++; renderShareFrame(); } }
+function prevShareFrame(){ if(shareIndex>0){ shareIndex--; renderShareFrame(); } }
+document.getElementById('openImport').addEventListener('click', ()=> openImportModal());
+impClose.addEventListener('click', ()=> { closeImportModal(); });
+let importStream=null; let importFrames=[];
+async function openImportModal(){
+  importFrames=[];
+  importModal.classList.add('open');
+  importMsgs.innerText = 'Point camera at sender QR frames.';
+  try {
+    importStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    importVideo.srcObject = importStream; importVideo.play();
+    requestAnimationFrame(importTick);
+  } catch(e){
+    importMsgs.innerText = 'Camera access failed: '+e.message;
+  }
+}
+function closeImportModal(){
+  importModal.classList.remove('open');
+  if(importStream){ importStream.getTracks().forEach(t=>t.stop()); importStream=null; }
+  importVideo.srcObject = null;
+  window.removeEventListener('devicemotion', handleShake);
+}
+function importTick(){
+  if(importVideo.readyState === importVideo.HAVE_ENOUGH_DATA){
+    const c = document.createElement('canvas');
+    c.width = importVideo.videoWidth; c.height = importVideo.videoHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(importVideo,0,0,c.width,c.height);
+    const id = ctx.getImageData(0,0,c.width,c.height);
+    const code = jsQR(id.data, c.width, c.height);
+    if(code && code.data){
+      if(!importFrames.length || importFrames[importFrames.length-1] !== code.data){
+        importFrames.push(code.data);
+        importMsgs.innerText = `Captured frame ${importFrames.length}...`;
+      }
+      const all = importFrames.join('');
+      const dec = decompressJson(all);
+      if(dec){
+        mergeImported(dec);
+        importMsgs.innerText = 'Import complete. Merged logs.';
+        setTimeout(()=>{ closeImportModal(); }, 1200);
+        return;
+      }
+    }
+  }
+  requestAnimationFrame(importTick);
+}
+function mergeImported(obj){
+  if(!obj || !obj.logs) return;
+  const existing = new Set(logs.map(l => `${l.time}||${l.unit}||${l.plate}||${l.action}`));
+  let added=0;
+  obj.logs.forEach(l => {
+    const key = `${l.time}||${l.unit}||${l.plate}||${l.action}`;
+    if(!existing.has(key)){
+      logs.push(l); added++; existing.add(key);
+    }
+  });
+  localStorage.setItem(LOGS_KEY, JSON.stringify(logs));
+  statuses = {};
+  logs.forEach(l => { const k = `${l.unit||''}||${l.car||''}||${l.plate||''}`; statuses[k]=l.action; });
+  localStorage.setItem(STATUS_KEY, JSON.stringify(statuses));
+  refreshOutside();
+  alert(`Imported ${added} new entries`);
+}
+document.getElementById('btnTestSync').addEventListener('click', ()=>{
+  if(confirm('Run Test Sync? This uses fake data and will not merge.')){
+    const tlogs = [];
+    for(let i=0;i<12;i++){
+      tlogs.push({time:new Date(Date.now()-i*60000).toISOString(),unit:`T${i+1}`,car:`TestCar ${i+1}`,plate:`TP${100+i}`,owner:`Guard`,action: i%2? 'Outside':'Inside'});
+    }
+    openShareModal({meta:{test:true},logs:tlogs});
+  }
+});
+btnShare.addEventListener('click', ()=> openShareModal());
+btnImport.addEventListener('click', ()=> openImportModal());
+btnNextFrame.addEventListener('click', ()=> nextShareFrame());
+startCamera();
+refreshOutside();
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('service-worker.js').catch(()=>{}); }
+</script>
+</body>
+</html>
